@@ -96,6 +96,12 @@ Grenades and the like go on the act half: pick one with its number, aim with the
 | Choke can | toxic gas |
 | Satchel charge | a bigger blast, as your next turn begins |
 
+## What a fight pays
+
+Every foe you drop pays **XP**, once, when it falls: the log says `guard down · +30 xp`. A guard pays 20, 30 or 45 by the building's security, a turret you wreck 30, 45 or 65, a street goon 15, and ICE you break or crack on the Net 10, 25 or 50 by its grade. It counts whatever dropped it, as long as you set it going: your gun, a strike, a grenade, or a turret you hold.
+
+Now and then a foe **drops** something where it fell: one thing in four from a guard or a goon (a credchip, a stim, a gun part, now and then its pistol), one in three from a wrecked turret (salvage). ICE leaves nothing. Pick it up as you would anything on the floor. A guard's keycard drops as well, as it always does.
+
 ## Getting hurt
 
 - **Armour** gives each hit a chance to turn aside: 10% for every point, up to 60%.

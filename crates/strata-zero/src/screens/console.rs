@@ -13,13 +13,16 @@ use game::{At, ItemId};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-const COMMANDS: [&str; 44] = [
+const COMMANDS: [&str; 45] = [
     "spawn", "drop", "give", "heal", "xp", "focus", "sp", "pts", "talent", "tpts", "program",
     "heat", "alarm", "wake", "engage", "calm", "ice", "failsafe", "hp", "who", "clock", "tp",
     "clear", "help", "trace", "seize", "backdoor", "eyes", "light", "time", "job", "standing",
     "jobs", "target", "foe", "foes", "dummy", "throw", "live", "ripper", "story", "track", "wait",
-    "site",
+    "site", "loot",
 ];
+
+/// What `loot` takes.
+const LOOT_USAGE: &str = "loot <locker|safe|crate|cabinet|drawer|guard|goon|turret|stash> [guarded] [site] [low|mid|high]";
 
 /// What `site` takes.
 const SITE_USAGE: &str = "site <type> [size] [objective] [security] [seed] | end";
@@ -364,6 +367,47 @@ pub fn run(st: &mut AppState, focus: At, line: &str) -> Result<String, String> {
             }
             Ok(lines.join(" · "))
         }
+        "loot" => {
+            use crate::containers::loot::{Band, FoeKind, Source, Tables};
+            use citygen::tile::ContainerKind;
+            let mut rest: Vec<&str> = args.to_vec();
+            let what = (!rest.is_empty()).then(|| rest.remove(0)).ok_or(LOOT_USAGE)?;
+            let guarded = rest.first() == Some(&"guarded");
+            if guarded {
+                rest.remove(0);
+            }
+            let band = match rest.last().copied() {
+                Some("low") => Some(Band::Low),
+                Some("mid") => Some(Band::Mid),
+                Some("high") => Some(Band::High),
+                _ => None,
+            };
+            if band.is_some() {
+                rest.pop();
+            }
+            let site = rest.first().copied().unwrap_or("plain");
+            let container = |kind| Source::Container { kind, guarded };
+            let source = match what {
+                "locker" => container(ContainerKind::Locker),
+                "safe" => container(ContainerKind::Safe),
+                "crate" => container(ContainerKind::Crate),
+                "cabinet" => container(ContainerKind::Cabinet),
+                "drawer" => container(ContainerKind::Drawer),
+                "guard" => Source::Foe(FoeKind::Guard),
+                "goon" => Source::Foe(FoeKind::Goon),
+                "turret" => Source::Foe(FoeKind::Turret),
+                "stash" => Source::Stash,
+                _ => return Err(LOOT_USAGE.to_string()),
+            };
+            let band = band.unwrap_or(Band::Mid);
+            let tables = Tables::shipped();
+            let city = crate::containers::city_seed(st);
+            let t = tables
+                .table(&st.content, city, source, site, band)
+                .ok_or("no recipe")?;
+            let scale = tables.scale_of(band);
+            Ok(crate::containers::loot::describe(&t, scale, &st.content).join(" · "))
+        }
         "foes" => {
             let lines: Vec<String> = st
                 .foes
@@ -706,7 +750,7 @@ pub fn run(st: &mut AppState, focus: At, line: &str) -> Result<String, String> {
             Ok(line)
         }
         "help" => Ok(
-            "spawn <item> [qty] [sum] · drop <item> [qty] · give <credits> · heal · xp <points> · focus <points> · sp <points> · pts <points> · talent <id> · tpts <points> · program <id> · heat <0-100> · alarm · wake · engage · calm · ice · failsafe on|off · hp <points> · who · clock <hh:mm> (or time) · tp <x> <y> · trace · seize · backdoor <host> · job fetch|copy|plant|deliver|site · standing <n> · jobs · target <name> · eyes · light · ripper · foe [n] · dummy [n] · foes · throw <item> [n] · live · story [fire <mission> | scene <id> | skip | news <id> | feed | call] · track [off | <x> <y> | <name>] · wait · site <type> [size] [objective] [security] [seed] | end · clear · help"
+            "spawn <item> [qty] [sum] · drop <item> [qty] · give <credits> · heal · xp <points> · focus <points> · sp <points> · pts <points> · talent <id> · tpts <points> · program <id> · heat <0-100> · alarm · wake · engage · calm · ice · failsafe on|off · hp <points> · who · clock <hh:mm> (or time) · tp <x> <y> · trace · seize · backdoor <host> · job fetch|copy|plant|deliver|site · standing <n> · jobs · target <name> · eyes · light · ripper · foe [n] · dummy [n] · foes · throw <item> [n] · live · story [fire <mission> | scene <id> | skip | news <id> | feed | call] · track [off | <x> <y> | <name>] · wait · site <type> [size] [objective] [security] [seed] | end · loot <source> [guarded] [site] [band] · clear · help"
                 .to_string(),
         ),
         "" => Err("type a command; help lists them".to_string()),
@@ -1154,6 +1198,21 @@ mod tests {
                 .unwrap()
                 .contains("spawn <item> [qty] [sum]")
         );
+    }
+
+    #[test]
+    fn loot_prints_a_citys_table() {
+        let (mut st, at) = setup();
+        let out = run(&mut st, at, "loot safe guarded office high").unwrap();
+        assert!(
+            out.starts_with("chance 100% · empty 5% · 2-3 things"),
+            "{out}"
+        );
+        assert!(out.contains("black credchip"), "{out}");
+        let out = run(&mut st, at, "loot guard").unwrap();
+        assert!(out.starts_with("chance 25%"), "{out}");
+        assert!(run(&mut st, at, "loot").unwrap_err().starts_with("loot <"));
+        assert!(run(&mut st, at, "loot nothing").is_err());
     }
 
     #[test]

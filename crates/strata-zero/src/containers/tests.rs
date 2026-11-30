@@ -226,18 +226,29 @@ fn a_kindless_spot_on_an_old_copys_floor_is_a_safe() {
     assert!(l.maker.is_some() && l.node.is_some());
 }
 
-#[test]
-fn the_flats_lockers_are_no_containers() {
+/// A new game standing in its flat, with the flat's floor drawn.
+fn at_home() -> AppState {
     let mut st = AppState::new();
     st.enter_city(crate::runs::testutil::story_city());
     st.player = Some(crate::walker::Player::spawn(st.city.as_ref().unwrap(), 1));
-    let mut map = crate::screens::explore::MapScreen::walking(&mut st);
     let home = st.home.as_ref().expect("a home").home;
     let city = st.city.clone().unwrap();
+    st.interiors
+        .ensure(&city, home.building, home.level)
+        .expect("the flat's floor");
+    st
+}
+
+#[test]
+fn the_flats_first_locker_is_the_stash_and_the_rest_are_furniture() {
+    let mut st = at_home();
+    let mut map = crate::screens::explore::MapScreen::walking(&mut st);
+    let home = st.home.as_ref().unwrap().home;
     let floor = st
         .interiors
-        .ensure(&city, home.building, home.level)
-        .expect("the flat's floor")
+        .floor(home.building, home.level)
+        .unwrap()
+        .1
         .clone();
     let lockers: Vec<_> = floor
         .tiles
@@ -253,13 +264,66 @@ fn the_flats_lockers_are_no_containers() {
         level: home.level,
         at,
     };
-    for p in &lockers {
+    let stash = stash_at(&st).expect("a stash");
+    let c = find(&st, stash).expect("the stash is a container");
+    assert!(c.stash && lock(&st, &c).is_none());
+    for p in lockers.iter().filter(|p| at(**p) != stash) {
         assert!(find(&st, at(*p)).is_none());
     }
     crate::app::Screen::update(&mut map, &mut st, &[]);
-    for p in &lockers {
+    for p in lockers.iter().filter(|p| at(**p) != stash) {
         assert!(find(&st, at(*p)).is_none() && state(&st, at(*p)).is_none());
     }
+}
+
+#[test]
+fn the_stash_keeps_what_you_put_in_across_a_save() {
+    let mut st = at_home();
+    let c = find(&st, stash_at(&st).unwrap()).unwrap();
+    let rolled = contents(&st, &c);
+    assert!(!rolled.is_empty(), "a new run's stash holds a little");
+    let content = st.content.clone();
+    st.character
+        .give_credchip(&content, &ItemId::new("credchip"), 75);
+    st.character.give(frag(), 2);
+    let gun = (st.character.inventory.iter())
+        .position(|k| k.item == ItemId::new("credchip"))
+        .unwrap();
+    let copy = st.character.inventory[gun].copy.clone();
+    assert!(copy.is_some(), "a credchip is held per copy");
+    put_in(&mut st, &c, gun).unwrap();
+    let frags = (st.character.inventory.iter())
+        .position(|k| k.item == frag())
+        .unwrap();
+    put_in(&mut st, &c, frags).unwrap();
+    st.character.give(frag(), 1);
+    let frags = (st.character.inventory.iter())
+        .position(|k| k.item == frag())
+        .unwrap();
+    put_in(&mut st, &c, frags).unwrap();
+    assert_eq!(
+        st.character.count(&frag()) + st.character.count(&ItemId::new("credchip")),
+        0
+    );
+    let held = contents(&st, &c);
+    assert_eq!(held.len(), rolled.len() + 2, "the frags merge: {held:?}");
+    let back = crate::outside::tests::reopen(st, "stash-reopen");
+    let c = find(&back, stash_at(&back).unwrap()).unwrap();
+    assert_eq!(contents(&back, &c), held);
+    let mut back = back;
+    take_all(&mut back, &c).unwrap();
+    let gun = (back.character.inventory.iter())
+        .find(|k| k.item == ItemId::new("credchip") && k.copy == copy)
+        .expect("the same chip, its sum whole");
+    assert_eq!(gun.copy.as_ref().unwrap().credits, 75);
+    assert_eq!(back.character.count(&frag()), 3);
+}
+
+#[test]
+fn only_the_stash_takes_a_put() {
+    let (mut st, c) = plain_site_with(ContainerKind::Locker);
+    st.character.give(frag(), 1);
+    assert!(put_in(&mut st, &c, 0).is_err());
 }
 
 #[test]
@@ -303,11 +367,17 @@ fn a_plain_site_pays_less_than_a_job() {
                     };
                 }
             }
-            assert!(paid < 2 * job, "{what:?} city {city}: {paid} cr against a job's {job}");
+            assert!(
+                paid < 2 * job,
+                "{what:?} city {city}: {paid} cr against a job's {job}"
+            );
             total += paid;
         }
         let mean = total / cities as u32;
-        assert!(mean < job, "{what:?}: {mean} cr a city against a job's {job}");
+        assert!(
+            mean < job,
+            "{what:?}: {mean} cr a city against a job's {job}"
+        );
     }
 }
 

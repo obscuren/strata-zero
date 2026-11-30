@@ -124,7 +124,11 @@ pub fn lay(st: &mut AppState, place: Place, at: citygen::Pos, l: Loot) {
         Loot::Cash(n) => chip(st, "credchip", n),
         Loot::Chip { credits, locked } => chip(
             st,
-            if locked { "credchip_locked" } else { "credchip" },
+            if locked {
+                "credchip_locked"
+            } else {
+                "credchip"
+            },
             credits,
         ),
         Loot::BlackChip(n) => chip(st, "credchip_black", n),

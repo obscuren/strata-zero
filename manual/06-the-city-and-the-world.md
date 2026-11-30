@@ -93,6 +93,10 @@ Hotels, offices and other sites hold **containers**: a locker, a safe, a crate, 
 
 An open container lists what is in it. A letter takes a line, `t` takes it all, and what you take counts against the pack's load. What you leave stays there. Loot can be cash, items, a zone's keycard or a **credchip**. Use a credchip from the pack to cash it. A locked credchip won't cash from the pack: put it in your rig's reader and crack it there (Your rig's Net, in The Net). Guarded offices and hotels now and then keep a **black credchip** in a safe, which MASTIFF guards in the reader.
 
+What a container holds is drawn from the city's own stock: each city fills its lockers, safes and crates from what there is to find in its own way, so an office's safes may run to programs in one city and to cash in the next. The same container always holds the same thing.
+
+Your flat has a **stash**: its first locker, with no lock. `space` beside it lists what is in it, and `p` puts something in from your pack: pick a line, and that stack goes in whole, a credchip with its sum. A letter takes a line back out and `t` takes everything. Your stash stays open until you close it, empty or not, and keeps what you leave in it for the whole run. A new run finds a little in it already.
+
 ### Turrets
 
 A job's secure rooms may hold **turrets**: a gun on a mount, bolted to the floor. It is a steel body with an arrowhead on it that points the way it faces: `▲ ◥ ► ◢ ▼ ◣ ◄ ◤` for north round to north-west. Looking at one (`x`) while it is awake or hunting says which way it faces, its plate (`ARM`), its HP and the rounds it has left. Otherwise it reads `Turret · asleep`, `Turret · blind · 42 min` or `Turret · yours · 12 min` (the minutes left on your hold), or `Turret · wrecked`.

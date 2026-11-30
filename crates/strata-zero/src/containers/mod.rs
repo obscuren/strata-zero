@@ -48,6 +48,8 @@ pub struct Container {
     pub zone: Option<u8>,
     /// The venue's `type_id`, else `"plain"`.
     pub site: String,
+    /// The stash at home: the flat's first locker, unlocked, that keeps what you put in.
+    pub stash: bool,
 }
 
 /// A container's lock.
@@ -83,7 +85,27 @@ fn zone_at(layout: &VenueLayout, level: i32, p: Pos) -> Option<u8> {
         .map(|r| r.zone)
 }
 
-/// The container on tile `at.at` of the session's floor, never one in the player's flat.
+/// The stash at home: the flat's first locker, row by row.
+pub fn stash_at(st: &AppState) -> Option<ContainerAt> {
+    let h = st.home.as_ref()?.home;
+    let (_, floor) = st.interiors.floor(h.building, h.level)?;
+    let mut lockers: Vec<Pos> = (floor.tiles.iter())
+        .filter(|(p, t)| {
+            h.rect.contains(*p)
+                && t.feature.and_then(|f| f.container()) == Some(ContainerKind::Locker)
+        })
+        .map(|(p, _)| p)
+        .collect();
+    lockers.sort_by_key(|p| (p.y, p.x));
+    lockers.first().map(|&at| ContainerAt {
+        building: h.building,
+        level: h.level,
+        at,
+    })
+}
+
+/// The container on tile `at.at` of the session's floor. In the player's flat only the
+/// stash is one; its other lockers are furniture.
 pub fn find(st: &AppState, at: ContainerAt) -> Option<Container> {
     let (_, floor) = st.interiors.floor(at.building, at.level)?;
     let tile = floor.tiles.get(at.at)?;
@@ -93,7 +115,21 @@ pub fn find(st: &AppState, at: ContainerAt) -> Option<Container> {
         && h.level == at.level
         && h.rect.contains(at.at)
     {
-        return None;
+        if stash_at(st) != Some(at) {
+            return None;
+        }
+        let front = (tile.terrain == Terrain::Wall)
+            .then(|| wall_front(&floor.tiles, at.at))
+            .flatten();
+        return Some(Container {
+            at,
+            kind,
+            front,
+            guarded: false,
+            zone: None,
+            site: "home".to_string(),
+            stash: true,
+        });
     }
     let front = if tile.terrain == Terrain::Wall {
         wall_front(&floor.tiles, at.at)
@@ -114,6 +150,7 @@ pub fn find(st: &AppState, at: ContainerAt) -> Option<Container> {
         guarded,
         zone,
         site,
+        stash: false,
     })
 }
 
@@ -136,6 +173,9 @@ pub fn seed(st: &AppState, c: &Container) -> u64 {
 /// safe's the same; a locker or drawer's by the seed; a cabinet's in a room of the
 /// `secure` zone or deeper; none on a crate.
 pub fn lock(st: &AppState, c: &Container) -> Option<Lock> {
+    if c.stash {
+        return None;
+    }
     let b = c.at.building;
     let by_seed = |percent: u64| hash64(seed(st, c), LOCK_SALT) % 100 < percent;
     let (grade, maker) = if c.guarded || c.kind == ContainerKind::Safe {
@@ -263,6 +303,14 @@ pub fn looks(st: &AppState, b: BuildingId, level: i32) -> Vec<(Pos, ContainerKin
 /// The look line: the word, the lock, and where it stands.
 pub fn look_line(st: &AppState, c: &Container) -> String {
     let status = status(st, c);
+    if c.stash {
+        let n = contents(st, c).len();
+        return match n {
+            0 => "your stash · empty".to_string(),
+            1 => "your stash · 1 thing".to_string(),
+            n => format!("your stash · {n} things"),
+        };
+    }
     let mut s = c.kind.word().to_string();
     if let Some(l) = lock(st, c) {
         match &l.maker {
@@ -287,6 +335,15 @@ pub fn look_line(st: &AppState, c: &Container) -> String {
 fn rolled(st: &AppState, c: &Container) -> Vec<Loot> {
     if let Some(item) = crate::jobs::site::take_item(st, c.at) {
         return vec![Loot::Item { item, qty: 1 }];
+    }
+    if c.stash {
+        let key = TableKey {
+            source: Source::Stash,
+            site: "home",
+            deeper: None,
+        };
+        let tables = Tables::shipped();
+        return loot::roll(tables, &st.content, city_seed(st), &key, 0, seed(st, c));
     }
     let b = c.at.building;
     let deeper = c.zone.and_then(|z| {
@@ -381,7 +438,10 @@ pub fn line_weight(st: &AppState, l: &Loot) -> f32 {
 
 /// A stack's name: `stim patch ×3`, a credchip with its sum.
 pub fn stack_name(st: &AppState, k: &game::Stack) -> String {
-    let name = st.content.item(&k.item).map_or(k.item.0.as_str(), |i| &i.name);
+    let name = st
+        .content
+        .item(&k.item)
+        .map_or(k.item.0.as_str(), |i| &i.name);
     match k.copy.as_ref().map(|c| c.credits).filter(|n| *n > 0) {
         Some(n) => format!("{name}, {}", cr(n)),
         None if k.qty > 1 => format!("{name} ×{}", k.qty),
@@ -450,6 +510,34 @@ fn take_raw(st: &mut AppState, c: &Container, raw: usize) -> Result<String, Stri
 fn raw_index(st: &AppState, c: &Container, line: usize) -> Option<usize> {
     let left = state(st, c.at)?.left.as_ref()?;
     (0..left.len()).filter(|i| known(st, &left[*i])).nth(line)
+}
+
+/// Puts stack `i` of your pack in the stash, whole: a stack of the same plain item merges.
+/// The stash opens first if it hasn't.
+pub fn put_in(st: &mut AppState, c: &Container, i: usize) -> Result<String, String> {
+    if !c.stash {
+        return Err("not your stash".into());
+    }
+    if i >= st.character.inventory.len() {
+        return Err("nothing there".into());
+    }
+    open(st, c, Opened::Free);
+    let stack = st.character.inventory.remove(i);
+    let said = format!("put in · {}", stack_name(st, &stack));
+    let left = state_mut(st, c.at).left.get_or_insert_with(Vec::new);
+    let same = (stack.copy.is_none())
+        .then(|| {
+            left.iter_mut().find_map(|l| match l {
+                Loot::Stack(k) if k.copy.is_none() && k.item == stack.item => Some(k),
+                _ => None,
+            })
+        })
+        .flatten();
+    match same {
+        Some(k) => k.qty += stack.qty,
+        None => left.push(Loot::Stack(stack)),
+    }
+    Ok(said)
 }
 
 /// Takes line `line` of what is in an open container.

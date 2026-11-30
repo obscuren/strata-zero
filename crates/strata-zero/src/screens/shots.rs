@@ -7527,3 +7527,50 @@ fn cloak_shots() {
         assert!(text(&buf).contains("◌ field scrambler   0% · burned out    [?]"));
     }
 }
+
+/// Loot (#39): the stash at home, as it starts and with the put list up, and a goon
+/// downed in the street with its drop where it fell and the XP in the log.
+#[test]
+#[ignore]
+fn loot_shots() {
+    use crate::screens::container::ContainerPanel;
+
+    // The stash, a new run's roll in it, you beside it.
+    let mut st = AppState::new();
+    st.enter_city(crate::runs::testutil::story_city());
+    st.player = Some(crate::walker::Player::spawn(st.city.as_ref().unwrap(), 1));
+    let home = st.home.as_ref().unwrap().home;
+    let city = st.city.clone().unwrap();
+    st.interiors
+        .ensure(&city, home.building, home.level)
+        .unwrap();
+    let at = crate::containers::stash_at(&st).expect("a stash");
+    let c = crate::containers::find(&st, at).unwrap();
+    crate::containers::testutil::beside(&mut st, &c);
+    container_see(&mut st);
+    let map = MapScreen::walking(&mut st);
+    let mut panel = ContainerPanel::open(&st, at);
+    panel.update(&mut st, &[]);
+    for (w, h) in [(120, 40), (100, 30)] {
+        shot_stack(&format!("stash_{w}x{h}"), &st, &[&map, &panel], (w, h));
+    }
+    panel.update(&mut st, &[key(KeyCode::Char('p'))]);
+    shot_stack("stash_put_120x40", &st, &[&map, &panel], (120, 40));
+
+    // A goon down with a drop: the first city seed whose goon drops something.
+    let (mut st, mut map) = combat_aim();
+    let i = (0..st.foes.len())
+        .find(|i| st.foes[*i].fighter())
+        .expect("a goon");
+    for seed in 0..500 {
+        if let Some(c) = st.city.as_mut() {
+            c.seed = seed;
+        }
+        if !crate::spoils::drop_of(&st, i).is_empty() {
+            break;
+        }
+    }
+    crate::combat::wound_foe(&mut st, i, 255);
+    map.update(&mut st, &[]);
+    shot_stack("goon_drop_120x40", &st, &[&map], (120, 40));
+}

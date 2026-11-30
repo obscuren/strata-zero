@@ -80,9 +80,32 @@ fn locked_rows(st: &AppState, c: &Container, lock: &Lock) -> Vec<PanelRow> {
     rows
 }
 
-/// The letters of an open panel's lines: `a` on, `t` kept for take all.
+/// The letters of an open panel's lines: `a` on, `t` kept for take all and `p` for put.
 fn line_keys() -> impl Iterator<Item = char> {
-    ('a'..='z').filter(|c| *c != 't')
+    ('a'..='z').filter(|c| *c != 't' && *c != 'p')
+}
+
+/// The stash's put row, under what it holds.
+fn put_row() -> PanelRow {
+    let mut r = PanelRow::new('p', "put something in", "from your pack", true);
+    r.right_fg = FAINT;
+    r
+}
+
+/// The rows of the stash's put list: your pack, a line a stack.
+fn put_rows(st: &AppState) -> Vec<PanelRow> {
+    (st.character.inventory.iter())
+        .zip(line_keys())
+        .map(|(k, key)| {
+            let w = st.content.item(&k.item).map_or(0.0, |i| i.weight) * k.qty as f32;
+            PanelRow::new(
+                key,
+                containers::stack_name(st, k),
+                format!("{w:.1} kg"),
+                true,
+            )
+        })
+        .collect()
 }
 
 /// The rows of an open container's panel, one a line left in it.
@@ -141,6 +164,8 @@ pub struct ContainerPanel {
     started: bool,
     /// The row selected (an index into the rows shown).
     sel: usize,
+    /// The stash's put list is up: your pack, to pick what goes in.
+    putting: bool,
 }
 
 impl ContainerPanel {
@@ -149,7 +174,89 @@ impl ContainerPanel {
             at,
             started: false,
             sel: 0,
+            putting: false,
         }
+    }
+
+    /// The stash's rows: what it holds, then put.
+    fn stash_rows(st: &AppState, c: &Container) -> Vec<PanelRow> {
+        let mut rows = open_rows(st, c, &containers::contents(st, c));
+        rows.push(put_row());
+        rows
+    }
+
+    /// A key on the stash: take a line, take all, put; or, with the put list up, pick
+    /// what goes in. True when it closes.
+    fn keys_stash(&mut self, st: &mut AppState, c: &Container, k: KeyEvent) -> bool {
+        if self.putting {
+            let rows = put_rows(st);
+            let fire = match k.code {
+                KeyCode::Esc => {
+                    self.putting = false;
+                    self.sel = 0;
+                    return false;
+                }
+                KeyCode::Up => {
+                    self.step(&rows, -1);
+                    None
+                }
+                KeyCode::Down => {
+                    self.step(&rows, 1);
+                    None
+                }
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    (!rows.is_empty()).then(|| self.selected(&rows))
+                }
+                KeyCode::Char(ch) => rows.iter().position(|r| r.key == ch),
+                _ => None,
+            };
+            if let Some(i) = fire {
+                match containers::put_in(st, c, i) {
+                    Ok(said) => st.say(said),
+                    Err(why) => st.warn(why),
+                }
+                self.putting = false;
+                self.sel = 0;
+            }
+            return false;
+        }
+        let lines = containers::contents(st, c);
+        let rows = Self::stash_rows(st, c);
+        let put = |me: &mut Self, st: &mut AppState| {
+            if st.character.inventory.is_empty() {
+                st.warn("nothing in your pack");
+            } else {
+                me.putting = true;
+                me.sel = 0;
+            }
+        };
+        match k.code {
+            KeyCode::Esc => return true,
+            KeyCode::Up => self.step(&rows, -1),
+            KeyCode::Down => self.step(&rows, 1),
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                let i = self.selected(&rows);
+                if i < lines.len() {
+                    self.take(st, c, i);
+                } else {
+                    put(self, st);
+                }
+            }
+            KeyCode::Char('p') => put(self, st),
+            KeyCode::Char('t') if !lines.is_empty() => match containers::take_all(st, c) {
+                Ok(said) => st.say(said),
+                Err(why) => st.warn(why),
+            },
+            KeyCode::Char(ch) => {
+                if let Some(i) = rows.iter().position(|r| r.key == ch)
+                    && i < lines.len()
+                {
+                    self.take(st, c, i);
+                }
+            }
+            _ => {}
+        }
+        false
     }
 
     /// The selected row, moved to an enabled one when it isn't.
@@ -294,6 +401,19 @@ impl Screen for ContainerPanel {
         let Some(c) = containers::find(st, self.at) else {
             return pop();
         };
+        if c.stash {
+            // Your stash stays up, empty or not, until you close it.
+            if !self.started {
+                self.started = true;
+                containers::open(st, &c, Opened::Free);
+            }
+            for k in keys {
+                if self.keys_stash(st, &c, *k) {
+                    return pop();
+                }
+            }
+            return ScreenCmd::Stay;
+        }
         if !self.started {
             self.started = true;
             if let Some(cmd) = self.start(st, &c) {
@@ -321,6 +441,10 @@ impl Screen for ContainerPanel {
         let Some(c) = containers::find(st, self.at) else {
             return;
         };
+        if c.stash {
+            self.draw_stash(st, f, &c);
+            return;
+        }
         match containers::status(st, &c) {
             Status::Locked(lock) => {
                 let rows = locked_rows(st, &c, &lock);
@@ -443,15 +567,57 @@ impl ContainerPanel {
         put(buf, r.x + 2, y, hint, Style::default().fg(FAINT), max);
     }
 
+    /// The stash: what it holds and the put row; or your pack, to pick what goes in.
+    fn draw_stash(&self, st: &AppState, f: &mut Frame, c: &Container) {
+        let (rows, title, hint, foot) = if self.putting {
+            (
+                put_rows(st),
+                "STASH · PUT IN",
+                "space put in · esc back",
+                "",
+            )
+        } else {
+            let rows = Self::stash_rows(st, c);
+            let foot = if rows.len() > 1 {
+                "t take all"
+            } else {
+                "nothing kept here"
+            };
+            (rows, "YOUR STASH", "space take · esc close", foot)
+        };
+        self.draw_rows(st, f, c, &rows, title, hint, foot);
+    }
+
     fn draw_open(&self, st: &AppState, f: &mut Frame, c: &Container, rows: &[PanelRow]) {
         let title = format!("{} · OPEN", c.kind.word().to_uppercase());
+        self.draw_rows(
+            st,
+            f,
+            c,
+            rows,
+            &title,
+            "space take · esc close",
+            "t take all",
+        );
+    }
+
+    /// An open panel: the rows, a foot line with the pack's load, and the hint.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_rows(
+        &self,
+        st: &AppState,
+        f: &mut Frame,
+        c: &Container,
+        rows: &[PanelRow],
+        title: &str,
+        hint: &str,
+        all: &str,
+    ) {
         let pack = format!(
             "pack {:.1}/{:.0}",
             st.character.weight(&st.content),
             st.character.carry_cap(&st.content)
         );
-        let hint = "space take · esc close";
-        let all = "t take all";
         let w = width_for(
             rows,
             &[hint.len(), title.len() + 6, all.len() + 2 + pack.len()],
@@ -465,7 +631,7 @@ impl ContainerPanel {
         frame(buf, r);
         let (_, fg) = container_detail(c.kind);
         let open = container_open_shape(c.kind);
-        Self::header(buf, r, (open, fg.to_color()), &title, c);
+        Self::header(buf, r, (open, fg.to_color()), title, c);
         let max = r.right() - 1;
         let sel = self.selected(rows);
         for (i, row) in rows.iter().enumerate() {
@@ -730,5 +896,45 @@ mod tests {
         assert!(!popped(&cmd), "a crate holds something");
         assert!(buffer_text(&draw(&st, &p)).contains("CRATE · OPEN"));
         let _ = Furniture::Crate;
+    }
+
+    #[test]
+    fn the_stash_stays_up_and_puts_from_your_pack() {
+        let mut st = AppState::new();
+        st.enter_city(crate::runs::testutil::story_city());
+        st.player = Some(crate::walker::Player::spawn(st.city.as_ref().unwrap(), 1));
+        let home = st.home.as_ref().unwrap().home;
+        let city = st.city.clone().unwrap();
+        st.interiors
+            .ensure(&city, home.building, home.level)
+            .unwrap();
+        let at = crate::containers::stash_at(&st).unwrap();
+        let c = crate::containers::find(&st, at).unwrap();
+        st.character.inventory.clear();
+        st.character.give(ItemId::new("frag"), 2);
+        let mut p = ContainerPanel::open(&st, at);
+        assert!(!popped(&p.update(&mut st, &[])));
+        // Take everything: it stays up, empty.
+        assert!(!popped(&p.update(&mut st, &[key(KeyCode::Char('t'))])));
+        assert!(crate::containers::contents(&st, &c).is_empty());
+        let text = buffer_text(&draw(&st, &p));
+        assert!(
+            text.contains("YOUR STASH") && text.contains("put something in"),
+            "{text}"
+        );
+        // Put the frags in.
+        let frags = (st.character.inventory.iter())
+            .position(|k| k.item == ItemId::new("frag"))
+            .unwrap();
+        let letter = line_keys().nth(frags).unwrap();
+        assert!(!popped(&p.update(&mut st, &[key(KeyCode::Char('p'))])));
+        assert!(buffer_text(&draw(&st, &p)).contains("STASH · PUT IN"));
+        assert!(!popped(&p.update(&mut st, &[key(KeyCode::Char(letter))])));
+        assert_eq!(st.character.count(&ItemId::new("frag")), 0);
+        assert_eq!(
+            crate::containers::contents(&st, &c),
+            vec![Loot::Stack(game::Stack::new(ItemId::new("frag"), 2))]
+        );
+        assert!(popped(&p.update(&mut st, &[key(KeyCode::Esc)])));
     }
 }

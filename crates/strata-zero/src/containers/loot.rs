@@ -206,8 +206,9 @@ pub struct TableKey<'a> {
 
 /// A stable hash of a name, for seeding.
 fn name_hash(s: &str) -> u64 {
-    s.bytes()
-        .fold(0xCBF2_9CE4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01B3))
+    s.bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x100_0000_01B3)
+    })
 }
 
 impl Tables {
@@ -244,7 +245,8 @@ impl Tables {
             .or_else(|| plain.and_then(|p| self.find(p, None)))
     }
 
-    fn scale(&self, b: Band) -> u32 {
+    /// The percent a band scales sums by.
+    pub fn scale_of(&self, b: Band) -> u32 {
         match b {
             Band::Low => self.scale.0,
             Band::Mid => self.scale.1,
@@ -306,8 +308,9 @@ impl Tables {
             .filter(|(_, p)| p.bands.is_empty() || p.bands.contains(&b))
             .collect();
         // A site type leans to one pool, by the city's seed.
-        let tilt = (site != "plain" && !r.pools.is_empty())
-            .then(|| (hash64(hash64(city, TILT_SALT), name_hash(site)) % r.pools.len() as u64) as usize);
+        let tilt = (site != "plain" && !r.pools.is_empty()).then(|| {
+            (hash64(hash64(city, TILT_SALT), name_hash(site)) % r.pools.len() as u64) as usize
+        });
         for (pi, pool) in pools {
             let mut items = self.eligible(pool, content);
             if items.is_empty() {
@@ -370,7 +373,10 @@ impl Tables {
         }
         for kind in ContainerKind::ALL {
             for guarded in [false, true] {
-                if self.find(Source::Container { kind, guarded }, None).is_none() {
+                if self
+                    .find(Source::Container { kind, guarded }, None)
+                    .is_none()
+                {
                     return Err(format!("no recipe for {kind:?} (guarded: {guarded})"));
                 }
             }
@@ -399,7 +405,11 @@ impl Tables {
             if matches!(r.source, Source::Foe(_)) && r.count != (1, 1) {
                 return Err(format!("{who}: a foe drops one thing"));
             }
-            let money = [r.cash.map(|c| c.sum), r.chips.map(|c| c.sum), r.black_chip.map(|c| c.sum)];
+            let money = [
+                r.cash.map(|c| c.sum),
+                r.chips.map(|c| c.sum),
+                r.black_chip.map(|c| c.sum),
+            ];
             for (lo, hi) in money.into_iter().flatten() {
                 if lo > hi {
                     return Err(format!("{who}: range ({lo}, {hi}) runs backwards"));
@@ -408,7 +418,11 @@ impl Tables {
             if r.chips.is_some_and(|c| c.locked > 100) {
                 return Err(format!("{who}: locked is a percent"));
             }
-            let weights = [r.cash.map(|c| c.weight), r.chips.map(|c| c.weight), r.black_chip.map(|c| c.weight)];
+            let weights = [
+                r.cash.map(|c| c.weight),
+                r.chips.map(|c| c.weight),
+                r.black_chip.map(|c| c.weight),
+            ];
             if weights.into_iter().flatten().any(|w| w == 0) {
                 return Err(format!("{who}: a money line has no weight"));
             }
@@ -425,7 +439,13 @@ impl Tables {
             }
             for b in Band::ALL {
                 let t = self
-                    .table(content, 0, r.source, r.site.as_deref().unwrap_or("plain"), b)
+                    .table(
+                        content,
+                        0,
+                        r.source,
+                        r.site.as_deref().unwrap_or("plain"),
+                        b,
+                    )
                     .expect("its own recipe");
                 if t.count.1 > 0 && t.lines.is_empty() {
                     return Err(format!("{who}: counts things but has no lines in {b:?}"));
@@ -463,7 +483,7 @@ pub fn roll(
     let Some(table) = tables.table(content, city, key.source, key.site, b) else {
         return Vec::new();
     };
-    roll_table(&table, tables.scale(b), key.deeper, seed)
+    roll_table(&table, tables.scale_of(b), key.deeper, seed)
 }
 
 /// What a generated table hands out, rolled from `seed`; pure.
@@ -618,9 +638,11 @@ mod tests {
         let err = with(&every(false)).check(&c).unwrap_err();
         assert!(err.contains("Crate"), "{err}");
         let extra = |r: &str| with(&format!("{}{r}", every(true)));
-        let err = extra("Recipe(source: Stash, site: Some(\"x\"), cash: Some((weight: 1, sum: (9, 3)))),")
-            .check(&c)
-            .unwrap_err();
+        let err = extra(
+            "Recipe(source: Stash, site: Some(\"x\"), cash: Some((weight: 1, sum: (9, 3)))),",
+        )
+        .check(&c)
+        .unwrap_err();
         assert!(err.contains("(9, 3)"), "{err}");
         let err = extra("Recipe(source: Stash, site: Some(\"x\"), pools: [Pool(kinds: [Weapon], value: (1, 2), weight: 1)]),")
             .check(&c)
@@ -694,9 +716,16 @@ mod tests {
             every(true)
         ));
         for city in 0..10 {
-            for l in t.table(&c, city, Source::Stash, "x", Band::Low).unwrap().lines {
+            for l in t
+                .table(&c, city, Source::Stash, "x", Band::Low)
+                .unwrap()
+                .lines
+            {
                 let What::Item(id, _) = &l.what else { panic!() };
-                assert!(matches!(c.item(&id).unwrap().on_use, Some(Use::Heal(_))), "{id:?}");
+                assert!(
+                    matches!(c.item(&id).unwrap().on_use, Some(Use::Heal(_))),
+                    "{id:?}"
+                );
             }
         }
     }
@@ -709,8 +738,14 @@ mod tests {
             every(true)
         ));
         assert_eq!(roll(&t, &c, 0, &locker(None), 10, 1), vec![Loot::Cash(100)]);
-        assert_eq!(roll(&t, &c, 0, &locker(None), 100, 1), vec![Loot::Cash(150)]);
-        assert_eq!(roll(&t, &c, 0, &locker(None), 200, 1), vec![Loot::Cash(220)]);
+        assert_eq!(
+            roll(&t, &c, 0, &locker(None), 100, 1),
+            vec![Loot::Cash(150)]
+        );
+        assert_eq!(
+            roll(&t, &c, 0, &locker(None), 200, 1),
+            vec![Loot::Cash(220)]
+        );
 
         let t = with(&format!(
             "{}Recipe(source: Container(kind: Locker, guarded: false), site: Some(\"plain\"), pools: [Pool(kinds: [Consumable], value: (1, 999), bands: [High], weight: 1)]),",
@@ -768,7 +803,10 @@ mod tests {
             "{}Recipe(source: Container(kind: Locker, guarded: false), site: Some(\"plain\"), cards: 1),",
             every(true)
         ));
-        assert_eq!(roll(&t, &c, 0, &locker(Some(2)), 10, 1), vec![Loot::Card(2)]);
+        assert_eq!(
+            roll(&t, &c, 0, &locker(Some(2)), 10, 1),
+            vec![Loot::Card(2)]
+        );
         assert!(roll(&t, &c, 0, &locker(None), 10, 1).is_empty());
     }
 
