@@ -22,7 +22,8 @@ Draft for Jeff, 2026-11-30. Every rule he didn't fix is marked **(call)**, my ca
 ## Goals
 
 1. **XP for every foe you down**, once, by kind and security.
-2. **Drops by kind of foe**, on the tile it fell on, picked up like anything on the floor.
+2. **Drops by kind of foe**: a chance to drop one thing from its kind's table, on the tile
+   it fell on, picked up like anything on the floor.
 3. **A stash at home**: a locker in the flat that keeps what you put in it.
 4. **Generated tables.** Containers, foe drops and the stash roll from tables built from
    the item catalog by a few recipes, not from hand-written rows. A new item in
@@ -56,16 +57,25 @@ Draft for Jeff, 2026-11-30. Every rule he didn't fix is marked **(call)**, my ca
 
 ## Drops
 
-- A downed **guard** or **goon** drops a roll of its kind's table on its tile, beside the
-  zone card it already drops: mostly a little cash as a credchip, often a stim or a gun
-  part, now and then the pistol it fired, rarely something better at high security **(call)**.
-- A wrecked **turret** drops salvage (components: servos, coils, now and then a part of
-  its gun) **(call)**. ICE drops nothing: there is nothing on the Net to pick up.
+Not every foe drops something. A foe kind has a **chance to drop**, and a drop is **one
+thing rolled from that kind's loot table**: "a guard drops x from the guard table, one
+time in four". Nothing more to it.
+
+| Foe | Chance | Its table holds |
+|---|---|---|
+| guard | 25% | a little cash as a credchip, a stim, a gun part, rarely its pistol **(call)** |
+| goon | 25% | the same as a guard, cheaper **(call)** |
+| turret (wrecked) | 35% | salvage: a servo, a coil, now and then a part of its gun **(call)** |
+| ICE, dummy | 0 | nothing: there is nothing on the Net to pick up |
+
+- The chance and the table both live in `loot.ron` (the foe's recipe), not in code.
+- The roll is one thing, never a pile: the table's count is fixed at one for a foe.
+- The zone card a guard drops today is untouched: it isn't loot, it's the guard's card.
 - Cash on the floor is an unlocked credchip with the sum on it (the ground holds items,
   not loose money) **(call)**.
-- A drop is rolled from the foe's seed (its building's copy and its index), so the same
-  foe drops the same thing, and it is put on the ground at the moment it falls, so the
-  save keeps it as it keeps any floor item.
+- The roll uses the foe's seed (its building's copy and its index), so the same foe drops
+  or doesn't the same way every time, and what it drops goes on the ground as it falls,
+  so the save keeps it as it keeps any floor item.
 
 ## The stash at home
 
@@ -94,7 +104,8 @@ Recipe(source: Container(Safe, guarded: true),
         Pool(kinds: [Cyberware], value: (0, 2500), bands: [High], weight: 1),
     ],
 ),
-Recipe(source: Foe(Guard), empty: 30, count: (1, 1),
+// A foe: `chance` percent to drop, and then one thing from the table.
+Recipe(source: Foe(Guard), chance: 25,
     chips: (weight: 6, sum: (10, 40), locked: 20),
     pools: [Pool(kinds: [Consumable], value: (0, 200), weight: 3),
             Pool(kinds: [Component], value: (0, 150), weight: 1)]),
@@ -135,5 +146,6 @@ loot differs from city to city.
 
 - A foe that pays XP twice, or pays when it wasn't you (a tracer dropping as you jack out).
 - A reload that rerolls a drop, a container or the stash.
+- Every foe dropping something: a fight is mostly paid in XP.
 - A generated table that floods the economy, or hands out a story item.
 - An item that a pool should find and never does in any band (the check catches it).
