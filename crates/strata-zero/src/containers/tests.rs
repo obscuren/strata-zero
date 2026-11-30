@@ -1,4 +1,4 @@
-use super::loot::{TableKey, Tables};
+use super::loot::{Source, TableKey, Tables};
 use super::state::{Loot, Opened};
 use super::testutil::*;
 use super::*;
@@ -272,19 +272,27 @@ fn sums_are_written_with_thousands() {
 
 #[test]
 fn a_plain_site_pays_less_than_a_job() {
+    // The tables differ from city to city: a plain site pays less than a job on the
+    // mean over cities, and never more than twice a job in any one.
     let tables = Tables::shipped();
+    let job = 128 * crate::jobs::PAY_COPY_PER_SECURITY;
     for what in [BuildingKind::Hotel, BuildingKind::Office] {
-        for seed in 0..4 {
-            let (mut st, b) = plain_site(what, seed);
+        let (mut st, b) = plain_site(what, 0);
+        let all = all_in(&mut st, b);
+        let mut total = 0u32;
+        let cities = 16;
+        for city in 0..cities {
             let mut paid = 0u32;
-            for c in all_in(&mut st, b) {
+            for c in &all {
                 let key = TableKey {
-                    kind: c.kind,
+                    source: Source::Container {
+                        kind: c.kind,
+                        guarded: false,
+                    },
                     site: &c.site,
-                    guarded: false,
                     deeper: None,
                 };
-                for l in loot::roll(tables, &key, 128, super::seed(&st, &c)) {
+                for l in loot::roll(tables, &st.content, city, &key, 128, super::seed(&st, c)) {
                     paid += match l {
                         Loot::Cash(n) => n,
                         Loot::Chip {
@@ -295,12 +303,11 @@ fn a_plain_site_pays_less_than_a_job() {
                     };
                 }
             }
-            let job = 128 * crate::jobs::PAY_COPY_PER_SECURITY;
-            assert!(
-                paid < job,
-                "{what:?} seed {seed}: {paid} cr against a job's {job}"
-            );
+            assert!(paid < 2 * job, "{what:?} city {city}: {paid} cr against a job's {job}");
+            total += paid;
         }
+        let mean = total / cities as u32;
+        assert!(mean < job, "{what:?}: {mean} cr a city against a job's {job}");
     }
 }
 

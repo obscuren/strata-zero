@@ -34,7 +34,7 @@ pub struct Charge {
 }
 
 /// One copy of an item that carries state of its own.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ItemCopy {
     pub id: CopyId,
     /// One entry per socket; a fitted piece is a stack of one with its own copy.
@@ -127,7 +127,7 @@ fn sticker_lost(id: &ItemId) -> String {
     format!("a sticker ({id})")
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Stack {
     pub item: ItemId,
     pub qty: u32,

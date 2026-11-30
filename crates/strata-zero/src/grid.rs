@@ -814,6 +814,7 @@ pub fn hit_piece(st: &mut AppState, i: usize, by: &str, damage: u8) -> Option<St
     let me = st.player.as_ref()?.pos;
     let f = st.foes.get_mut(i)?;
     f.ice.as_ref()?;
+    let was_down = f.down;
     f.hp = f.hp.saturating_sub(damage);
     f.mode = FoeMode::Hunting { seen: me, lost: 0 };
     let (left, max, name) = (f.hp, f.hp_max, f.name.clone());
@@ -827,8 +828,14 @@ pub fn hit_piece(st: &mut AppState, i: usize, by: &str, damage: u8) -> Option<St
         {
             st.net.run = None;
         }
-        let line = format!("{name} broken");
+        let xp = if was_down {
+            0
+        } else {
+            crate::spoils::xp_for(st, i)
+        };
+        let line = format!("{name} broken{}", crate::spoils::xp_suffix(xp));
         st.say(line.clone());
+        st.gain_xp(xp);
         return Some(line);
     }
     let line = format!("{by} · {name} {left}/{max}");
@@ -838,11 +845,18 @@ pub fn hit_piece(st: &mut AppState, i: usize, by: &str, damage: u8) -> Option<St
 
 /// A crack lands on a grid piece: it lets you go.
 pub fn lift(st: &mut AppState, i: usize) -> String {
-    match st.foes.get_mut(i) {
-        Some(f) => {
-            f.down = true;
-            format!("{} cracked · it lets you go", f.name)
+    match st.foes.get(i) {
+        Some(f) if !f.down => {
+            let name = f.name.clone();
+            let xp = crate::spoils::xp_for(st, i);
+            st.foes[i].down = true;
+            st.gain_xp(xp);
+            format!(
+                "{name} cracked · it lets you go{}",
+                crate::spoils::xp_suffix(xp)
+            )
         }
+        Some(f) => format!("{} cracked · it lets you go", f.name),
         None => "nothing there".to_string(),
     }
 }

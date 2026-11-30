@@ -51,6 +51,7 @@ mod save;
 mod screens;
 mod sheet;
 mod sitenet;
+mod spoils;
 mod term;
 mod track;
 mod turrets;

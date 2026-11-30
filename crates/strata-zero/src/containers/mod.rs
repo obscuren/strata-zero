@@ -14,7 +14,7 @@ pub mod loot;
 pub mod state;
 pub mod ways;
 
-use loot::{TableKey, Tables};
+use loot::{Source, TableKey, Tables};
 use state::{ContainerState, Loot, Opened};
 
 #[cfg(test)]
@@ -294,23 +294,33 @@ fn rolled(st: &AppState, c: &Container) -> Vec<Loot> {
         (usize::from(z) + 1 < zones).then_some(z + 1)
     });
     let key = TableKey {
-        kind: c.kind,
+        source: Source::Container {
+            kind: c.kind,
+            guarded: c.guarded,
+        },
         site: &c.site,
-        guarded: c.guarded,
         deeper,
     };
     loot::roll(
         Tables::shipped(),
+        &st.content,
+        city_seed(st),
         &key,
         crate::sitenet::security(st, b),
         seed(st, c),
     )
 }
 
+/// The seed a city's loot tables are drawn from.
+pub fn city_seed(st: &AppState) -> u64 {
+    st.city.as_ref().map_or(0, |c| c.seed)
+}
+
 /// Whether this build has what a line names.
 fn known(st: &AppState, l: &Loot) -> bool {
     match l {
         Loot::Item { item, .. } => st.content.item(item).is_some(),
+        Loot::Stack(k) => st.content.item(&k.item).is_some(),
         _ => true,
     }
 }
@@ -365,6 +375,17 @@ pub fn line_weight(st: &AppState, l: &Loot) -> f32 {
         Loot::Chip { locked, .. } => weight(&chip_item(*locked)),
         Loot::BlackChip(_) => weight(&ItemId::new(BLACK_CHIP)),
         Loot::Item { item, qty } => weight(item) * *qty as f32,
+        Loot::Stack(k) => weight(&k.item) * k.qty as f32,
+    }
+}
+
+/// A stack's name: `stim patch ×3`, a credchip with its sum.
+pub fn stack_name(st: &AppState, k: &game::Stack) -> String {
+    let name = st.content.item(&k.item).map_or(k.item.0.as_str(), |i| &i.name);
+    match k.copy.as_ref().map(|c| c.credits).filter(|n| *n > 0) {
+        Some(n) => format!("{name}, {}", cr(n)),
+        None if k.qty > 1 => format!("{name} ×{}", k.qty),
+        None => name.to_string(),
     }
 }
 
@@ -383,6 +404,7 @@ fn name_of(st: &AppState, l: &Loot) -> String {
             }
         }
         Loot::Card(_) => "a keycard".to_string(),
+        Loot::Stack(k) => stack_name(st, k),
     }
 }
 
@@ -411,6 +433,7 @@ fn take_raw(st: &mut AppState, c: &Container, raw: usize) -> Result<String, Stri
                 .give_credchip(&st.content, &ItemId::new(BLACK_CHIP), credits);
         }
         Loot::Item { item, qty } => st.character.give_item(&st.content, item, qty),
+        Loot::Stack(k) => st.character.stow(k),
         Loot::Card(z) => {
             crate::credentials::stock_zone_cards(st, c.at.building);
             let card = crate::credentials::zone_card_id(c.at.building, z);

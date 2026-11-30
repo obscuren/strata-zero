@@ -16,6 +16,8 @@ pub enum Loot {
     Item { item: ItemId, qty: u32 },
     /// The building's card for zone `z`.
     Card(u8),
+    /// A stack put in the stash at home, held whole (a copy with its fittings).
+    Stack(game::Stack),
 }
 
 /// How a container was opened. Grows at its end.

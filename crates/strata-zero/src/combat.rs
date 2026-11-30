@@ -385,13 +385,17 @@ pub(crate) fn wound_foe(st: &mut AppState, foe: usize, damage: u8) {
         f.down = true;
         f.marked = false;
         let name = f.name.clone();
-        if f.turret.is_some() {
-            // A wreck: nothing to drop.
-            st.say(format!("{name} wrecked"));
-            return;
+        let turret = f.turret.is_some();
+        let xp = crate::spoils::downed(st, foe);
+        let tail = crate::spoils::xp_suffix(xp);
+        if turret {
+            // A wreck: its salvage, if any, is the drop; no card.
+            st.say(format!("{name} wrecked{tail}"));
+        } else {
+            st.say(format!("{name} down{tail}"));
+            crate::guards::drop_card(st, foe);
         }
-        st.say(format!("{name} down"));
-        crate::guards::drop_card(st, foe);
+        st.gain_xp(xp);
     }
 }
 

@@ -1,119 +1,164 @@
-// What containers hold. Read by containers::loot; checked against content.ron.
+// Loot recipes (#39). Read by containers::loot; checked against content.ron.
 //
-// A table is picked by kind, then the building's site type (`site: Some("office")`,
-// None for any), then whether the container is a job's guarded spot. The lookup falls
-// back: (site, guarded), (any, guarded), (site, plain), (any, plain).
-// Plain tables lean empty and cheap; the guarded ones are where the money is.
+// No table here lists items by hand. A recipe names a source (a container kind, guarded
+// or plain; a kind of foe; the stash at home), how often it holds anything, how many
+// things, its money lines and its pools. Each city draws a pool's items from the catalog
+// (`content.ron`) by kind and value, cheaper ones more often, and leans each site type to
+// one pool, all from its seed: a new item turns up here with no edit, one city's safes
+// differ from the next city's, and a city always rolls the same.
+//
+// A recipe is picked by source, then the building's site type (`site: Some("office")`,
+// None for any); a guarded container with no recipe of its own takes the plain one's.
+// Plain containers lean empty and cheap; the guarded ones are where the money is.
 Loot(
     // Percent a cash or credchip sum is scaled by in each band: low, mid, high.
     scale: (100, 150, 220),
-    tables: [
-        // ---- Lockers: a little cash, noodle cups, stim patches.
-        Table(kind: Locker, site: None, guarded: false, empty: 55, count: (1, 2), lines: [
-            Line(weight: 5, what: Cash((5, 25))),
-            Line(weight: 3, what: Item("soy_noodle_cup", (1, 2))),
-            Line(weight: 2, what: Item("stim_patch", (1, 1))),
-        ]),
-        Table(kind: Locker, site: None, guarded: true, empty: 15, count: (2, 3), lines: [
-            Line(weight: 5, what: Cash((40, 120))),
-            Line(weight: 3, what: Item("stim_patch", (1, 2))),
-            Line(weight: 2, what: Chip((60, 160), 30)),
-            Line(weight: 1, what: Item("frag", (1, 1))),
-        ]),
-        // A security locker: the guards' own, with a frag and a card.
-        Table(kind: Locker, site: Some("office"), guarded: false, empty: 40, count: (1, 2), lines: [
-            Line(weight: 4, what: Cash((10, 40))),
-            Line(weight: 3, what: Item("stim_patch", (1, 2))),
-            Line(weight: 2, what: Item("frag", (1, 1))),
-            Line(weight: 2, what: Card),
-        ]),
-        Table(kind: Locker, site: Some("hotel"), guarded: false, empty: 45, count: (1, 2), lines: [
-            Line(weight: 4, what: Cash((10, 30))),
-            Line(weight: 3, what: Item("soy_noodle_cup", (1, 2))),
-            Line(weight: 2, what: Item("frag", (1, 1))),
-            Line(weight: 2, what: Card),
-        ]),
+    // What no pool picks: the shards and dumps a job hands in.
+    never: ["paydata", "paydata_sifted", "vault_data", "vault_data_sifted", "keyjack"],
+    // XP for downing a foe: by band (low, mid, high) for a guard and a turret, by grade
+    // (white, grey, black) for ICE.
+    xp: (guard: (20, 30, 45), turret: (30, 45, 65), goon: 15, ice: (10, 25, 50)),
+    recipes: [
+        // ---- Lockers: a little cash, food, first aid, now and then a grenade.
+        Recipe(source: Container(kind: Locker, guarded: false), empty: 55, count: (1, 2),
+            cash: Some((weight: 5, sum: (5, 25))),
+            pools: [
+                Pool(kinds: [Consumable], value: (1, 60), weight: 5),
+            ]),
+        Recipe(source: Container(kind: Locker, guarded: true), empty: 15, count: (2, 3),
+            cash: Some((weight: 5, sum: (40, 120))),
+            chips: Some((weight: 2, sum: (60, 160), locked: 30)),
+            pools: [
+                Pool(kinds: [Consumable], value: (1, 200), weight: 4),
+                Pool(kinds: [Armor], value: (1, 200), weight: 1, picks: (1, 2)),
+            ]),
+        // A security locker: the guards' own, with a grenade and a card.
+        Recipe(source: Container(kind: Locker, guarded: false), site: Some("office"), empty: 40, count: (1, 2),
+            cash: Some((weight: 4, sum: (10, 40))),
+            cards: 2,
+            pools: [
+                Pool(kinds: [Consumable], value: (1, 200), weight: 5),
+            ]),
+        Recipe(source: Container(kind: Locker, guarded: false), site: Some("hotel"), empty: 45, count: (1, 2),
+            cash: Some((weight: 4, sum: (10, 30))),
+            cards: 2,
+            pools: [
+                Pool(kinds: [Consumable], value: (1, 200), weight: 5),
+            ]),
 
         // ---- Drawers: loose change, now and then a credchip. An office has a drawer to
         // every desk, so they lean very empty: the whole building pays less than a job.
-        Table(kind: Drawer, site: None, guarded: false, empty: 92, count: (1, 1), lines: [
-            Line(weight: 6, what: Cash((2, 10))),
-            Line(weight: 1, what: Chip((15, 50), 25)),
-            Line(weight: 2, what: Item("soy_noodle_cup", (1, 1))),
-        ]),
-        Table(kind: Drawer, site: None, guarded: true, empty: 20, count: (1, 2), lines: [
-            Line(weight: 4, what: Cash((30, 90))),
-            Line(weight: 4, what: Chip((80, 250), 40)),
-        ]),
+        Recipe(source: Container(kind: Drawer, guarded: false), empty: 92,
+            cash: Some((weight: 6, sum: (2, 10))),
+            chips: Some((weight: 1, sum: (15, 50), locked: 25)),
+            pools: [
+                Pool(kinds: [Consumable, Junk], value: (1, 20), weight: 2, picks: (1, 3)),
+            ]),
+        Recipe(source: Container(kind: Drawer, guarded: true), empty: 20, count: (1, 2),
+            cash: Some((weight: 4, sum: (30, 90))),
+            chips: Some((weight: 4, sum: (80, 250), locked: 40)),
+            pools: [
+                Pool(kinds: [Program], value: (1, 300), weight: 1, picks: (1, 2)),
+            ]),
 
         // ---- Cabinets: first aid.
-        Table(kind: Cabinet, site: None, guarded: false, empty: 50, count: (1, 2), lines: [
-            Line(weight: 6, what: Item("stim_patch", (1, 2))),
-            Line(weight: 2, what: Cash((5, 20))),
-        ]),
-        Table(kind: Cabinet, site: None, guarded: true, empty: 15, count: (2, 3), lines: [
-            Line(weight: 6, what: Item("stim_patch", (2, 4))),
-            Line(weight: 2, what: Cash((30, 90))),
-            Line(weight: 1, what: Chip((60, 160), 35)),
-        ]),
+        Recipe(source: Container(kind: Cabinet, guarded: false), empty: 50, count: (1, 2),
+            cash: Some((weight: 2, sum: (5, 20))),
+            pools: [
+                Pool(kinds: [Consumable], heals: true, value: (1, 999), weight: 6, picks: (1, 2)),
+            ]),
+        Recipe(source: Container(kind: Cabinet, guarded: true), empty: 15, count: (2, 3),
+            cash: Some((weight: 2, sum: (30, 90))),
+            chips: Some((weight: 1, sum: (60, 160), locked: 35)),
+            pools: [
+                Pool(kinds: [Consumable], heals: true, value: (1, 999), weight: 6, picks: (1, 2)),
+                Pool(kinds: [Cyberware], value: (1, 1000), bands: [High], weight: 1, picks: (1, 1)),
+            ]),
 
         // ---- Crates: parts and salvage.
-        Table(kind: Crate, site: None, guarded: false, empty: 45, count: (1, 2), lines: [
-            Line(weight: 4, what: Item("fuse_stock", (1, 3))),
-            Line(weight: 4, what: Item("copper_coil", (1, 2))),
-            Line(weight: 3, what: Item("scrap_servo", (1, 2))),
-        ]),
-        Table(kind: Crate, site: None, guarded: true, empty: 10, count: (2, 3), lines: [
-            Line(weight: 4, what: Item("fuse_stock", (2, 4))),
-            Line(weight: 4, what: Item("copper_coil", (2, 3))),
-            Line(weight: 3, what: Item("scrap_servo", (1, 3))),
-            Line(weight: 3, what: Item("frag", (1, 2))),
-        ]),
+        Recipe(source: Container(kind: Crate, guarded: false), empty: 45, count: (1, 2),
+            pools: [
+                Pool(kinds: [Component, Hardware], value: (1, 150), weight: 10),
+            ]),
+        Recipe(source: Container(kind: Crate, guarded: true), empty: 10, count: (2, 3),
+            pools: [
+                Pool(kinds: [Component, Hardware], value: (1, 300), weight: 10),
+                Pool(kinds: [Consumable], value: (100, 400), weight: 3),
+                Pool(kinds: [Weapon], value: (1, 1000), bands: [Mid, High], weight: 1, picks: (1, 1)),
+            ]),
 
-        // ---- Safes: cash and credchips, a locked one often; programs and
-        // hardware when the security is high.
-        Table(kind: Safe, site: None, guarded: false, empty: 40, count: (1, 2), lines: [
-            Line(weight: 5, what: Cash((30, 110))),
-            Line(weight: 4, what: Chip((80, 220), 50)),
-            Line(weight: 1, bands: [High], what: Item("crack_2", (1, 1))),
-            Line(weight: 1, bands: [High], what: Item("fuse_ceramic", (1, 1))),
-        ]),
-        Table(kind: Safe, site: None, guarded: true, empty: 5, count: (2, 3), lines: [
-            Line(weight: 5, what: Cash((300, 900))),
-            Line(weight: 5, what: Chip((400, 1200), 60)),
-            Line(weight: 2, bands: [Mid, High], what: Item("fuse_ceramic", (1, 1))),
-            Line(weight: 2, bands: [High], what: Item("crack_2", (1, 1))),
-            Line(weight: 2, bands: [High], what: Item("copy_2", (1, 1))),
-        ]),
+        // ---- Safes: cash and credchips, a locked one often; programs and hardware when
+        // the security is high.
+        Recipe(source: Container(kind: Safe, guarded: false), empty: 40, count: (1, 2),
+            cash: Some((weight: 5, sum: (30, 110))),
+            chips: Some((weight: 4, sum: (80, 220), locked: 50)),
+            pools: [
+                Pool(kinds: [Program, Hardware], value: (100, 1000), bands: [High], weight: 2, picks: (1, 2)),
+            ]),
+        Recipe(source: Container(kind: Safe, guarded: true), empty: 5, count: (2, 3),
+            cash: Some((weight: 5, sum: (300, 900))),
+            chips: Some((weight: 5, sum: (400, 1200), locked: 60)),
+            pools: [
+                Pool(kinds: [Hardware], value: (100, 1000), bands: [Mid, High], weight: 2),
+                Pool(kinds: [Program], value: (300, 1200), bands: [High], weight: 3),
+                Pool(kinds: [Cyberware], value: (1, 2500), bands: [High], weight: 1, picks: (1, 2)),
+            ]),
         // Safes deeper in an office or hotel hold an executive card.
-        Table(kind: Safe, site: Some("office"), guarded: false, empty: 30, count: (1, 2), lines: [
-            Line(weight: 5, what: Cash((40, 140))),
-            Line(weight: 4, what: Chip((100, 260), 55)),
-            Line(weight: 2, what: Card),
-            Line(weight: 1, bands: [High], what: Item("copy_2", (1, 1))),
-        ]),
-        Table(kind: Safe, site: Some("hotel"), guarded: false, empty: 35, count: (1, 2), lines: [
-            Line(weight: 5, what: Cash((40, 130))),
-            Line(weight: 4, what: Chip((90, 240), 50)),
-            Line(weight: 2, what: Card),
-        ]),
-        // A guarded office or hotel safe: the guarded fallback's lines, and now and then
-        // a black chip for a rig to break.
-        Table(kind: Safe, site: Some("office"), guarded: true, empty: 5, count: (2, 3), lines: [
-            Line(weight: 5, what: Cash((300, 900))),
-            Line(weight: 5, what: Chip((400, 1200), 60)),
-            Line(weight: 2, bands: [Mid, High], what: Item("fuse_ceramic", (1, 1))),
-            Line(weight: 2, bands: [High], what: Item("crack_2", (1, 1))),
-            Line(weight: 2, bands: [High], what: Item("copy_2", (1, 1))),
-            Line(weight: 1, what: BlackChip((2000, 6000))),
-        ]),
-        Table(kind: Safe, site: Some("hotel"), guarded: true, empty: 5, count: (2, 3), lines: [
-            Line(weight: 5, what: Cash((300, 900))),
-            Line(weight: 5, what: Chip((400, 1200), 60)),
-            Line(weight: 2, bands: [Mid, High], what: Item("fuse_ceramic", (1, 1))),
-            Line(weight: 2, bands: [High], what: Item("crack_2", (1, 1))),
-            Line(weight: 2, bands: [High], what: Item("copy_2", (1, 1))),
-            Line(weight: 1, what: BlackChip((2000, 6000))),
-        ]),
+        Recipe(source: Container(kind: Safe, guarded: false), site: Some("office"), empty: 35, count: (1, 2),
+            cash: Some((weight: 5, sum: (30, 110))),
+            chips: Some((weight: 4, sum: (80, 220), locked: 60)),
+            cards: 2,
+            pools: [
+                Pool(kinds: [Program], value: (100, 1200), bands: [High], weight: 1, picks: (1, 2)),
+            ]),
+        Recipe(source: Container(kind: Safe, guarded: false), site: Some("hotel"), empty: 45, count: (1, 2),
+            cash: Some((weight: 5, sum: (30, 100))),
+            chips: Some((weight: 4, sum: (70, 200), locked: 60)),
+            cards: 2),
+        // A guarded office or hotel safe: the guarded safe's lines, and now and then a
+        // black chip for a rig to break.
+        Recipe(source: Container(kind: Safe, guarded: true), site: Some("office"), empty: 5, count: (2, 3),
+            cash: Some((weight: 5, sum: (300, 900))),
+            chips: Some((weight: 5, sum: (400, 1200), locked: 60)),
+            black_chip: Some((weight: 1, sum: (2000, 6000))),
+            pools: [
+                Pool(kinds: [Hardware], value: (100, 1000), bands: [Mid, High], weight: 2),
+                Pool(kinds: [Program], value: (300, 1200), bands: [High], weight: 3),
+            ]),
+        Recipe(source: Container(kind: Safe, guarded: true), site: Some("hotel"), empty: 5, count: (2, 3),
+            cash: Some((weight: 5, sum: (300, 900))),
+            chips: Some((weight: 5, sum: (400, 1200), locked: 60)),
+            black_chip: Some((weight: 1, sum: (2000, 6000))),
+            pools: [
+                Pool(kinds: [Hardware], value: (100, 1000), bands: [Mid, High], weight: 2),
+                Pool(kinds: [Cyberware], value: (1, 2500), bands: [High], weight: 1, picks: (1, 2)),
+            ]),
+
+        // ---- Foes: a chance to drop one thing from the table, on the tile it fell on.
+        Recipe(source: Foe(Guard), chance: 25,
+            chips: Some((weight: 6, sum: (10, 40), locked: 20)),
+            pools: [
+                Pool(kinds: [Consumable], value: (1, 200), weight: 4),
+                Pool(kinds: [Component], value: (50, 300), weight: 2),
+                Pool(kinds: [Weapon], value: (1, 400), weight: 1, picks: (1, 1)),
+            ]),
+        Recipe(source: Foe(Goon), chance: 25,
+            cash: Some((weight: 6, sum: (5, 25))),
+            pools: [
+                Pool(kinds: [Consumable], value: (1, 60), weight: 4),
+                Pool(kinds: [Junk, Component], value: (1, 100), weight: 2),
+            ]),
+        Recipe(source: Foe(Turret), chance: 35,
+            pools: [
+                Pool(kinds: [Component], value: (1, 300), weight: 6),
+                Pool(kinds: [Hardware], value: (1, 200), weight: 1, picks: (1, 2)),
+            ]),
+
+        // ---- The stash at home: what a new run finds in the flat's locker.
+        Recipe(source: Stash, count: (2, 3),
+            cash: Some((weight: 2, sum: (20, 60))),
+            pools: [
+                Pool(kinds: [Consumable], value: (1, 200), weight: 6),
+            ]),
     ],
 )

@@ -118,6 +118,7 @@ fn open_rows(st: &AppState, c: &Container, lines: &[Loot]) -> Vec<PanelRow> {
                     };
                     PanelRow::new(key, label, kg, true)
                 }
+                Loot::Stack(k) => PanelRow::new(key, containers::stack_name(st, k), kg, true),
                 Loot::Card(z) => {
                     let zone = ways::zone_name(st, c.at.building, *z).unwrap_or_default();
                     PanelRow::new(key, format!("Keycard · {zone}"), kg, true)

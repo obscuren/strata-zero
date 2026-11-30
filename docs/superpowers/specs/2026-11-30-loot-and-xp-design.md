@@ -4,7 +4,7 @@ Fights and break-ins should pay. Downing a foe gives XP and leaves something on 
 floor, your flat gets a stash, and every loot table (containers, foe drops, the stash) is
 generated from the item catalog instead of written by hand.
 
-Draft for Jeff, 2026-11-30. Every rule he didn't fix is marked **(call)**, my call.
+Approved by Jeff on 2026-11-30. Every rule he didn't fix is marked **(call)**, my call.
 
 ## Today
 
