@@ -260,7 +260,7 @@ impl Tables {
             .filter(|i| pool.kinds.contains(&i.kind))
             .filter(|i| i.value > 0 && (pool.value.0..=pool.value.1).contains(&i.value))
             .filter(|i| !pool.heals || matches!(i.on_use, Some(Use::Heal(_))))
-            .filter(|i| !self.never.iter().any(|n| *n == i.id.0))
+            .filter(|i| !self.never.contains(&i.id.0))
             .collect()
     }
 
@@ -723,7 +723,7 @@ mod tests {
             {
                 let What::Item(id, _) = &l.what else { panic!() };
                 assert!(
-                    matches!(c.item(&id).unwrap().on_use, Some(Use::Heal(_))),
+                    matches!(c.item(id).unwrap().on_use, Some(Use::Heal(_))),
                     "{id:?}"
                 );
             }
